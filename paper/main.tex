@@ -1,0 +1,96 @@
+\documentclass{article}
+\usepackage{iclr2026_conference}
+\usepackage{times}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{caption}
+\usepackage{subcaption}
+\input{math_commands.tex}
+
+\title{Object Compliance as Task Context}
+\author{Anonymous Author(s)}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Most robotics work treats object compliance as a scalar property to estimate, tune, or ignore. We argue that this misses the key embodied variable: compliance is often a task-context latent revealed by the interaction history, not a fixed nuisance parameter. We formalize the distinction, identify the assumptions that make object-only compliance modeling brittle, and show on a runnable synthetic manipulation study that an action-conditioned task-context model can outperform an object-only estimator on both latent prediction and downstream threshold decisions. The result is not a new benchmark or bigger model, but a change in the central mechanism: compliance becomes a context variable inferred from action.
+\end{abstract}
+
+\section{Introduction}
+Soft, deformable, fragile, and contact-rich manipulation all force robots to reason about compliance. A dominant framing in the literature is to estimate compliance as an object attribute, often summarized by stiffness or Young's modulus, and then feed that estimate into control or grasp adaptation. This is useful, but it bakes in a strong assumption: that compliance is object-centric, stationary, and independent of the action history.
+
+We test a different hypothesis. In embodied manipulation, compliance should be treated as task context. The same object can present different effective compliance depending on the subtask, contact mode, force regime, and action history. That means the robot should not only ask ``how soft is the object?'' but ``what compliance context am I in right now, given what I am doing?''
+
+Our contribution is a mechanism-level reframing supported by a small runnable study:
+\begin{itemize}
+    \item We define compliance as a latent task context inferred from action-conditioned interaction traces.
+    \item We map hidden assumptions in prior work on tactile compliance estimation, deformable manipulation, and compliance-aware control.
+    \item We show a synthetic but mechanistically faithful setting where an object-only estimator fails while a task-context model succeeds.
+\end{itemize}
+
+\section{Related Work}
+Work on compliance estimation has recently focused on tactile sensing and Young's modulus prediction from grasps \cite{burgess2024learning}. This line of work is valuable, but it usually treats compliance as an object-level quantity.
+
+Compliance-aware control and assembly methods \cite{morgan2023generalized} also acknowledge that contact dynamics matter, but they typically use compliance as a controller setting or a switching cue rather than a latent interaction context.
+
+Deformable manipulation, including simulated deformable object benchmarks and learning-based policies, makes clear that material behavior is central \cite{li2021plasticinelab}. Yet much of that work still assumes the robot's best strategy is to model a deformable object rather than the evolving task context in which the object is being used.
+
+Finally, recent work such as DeliGrasp shows that object properties can help downstream manipulation and semantic queries \cite{deligrasp2024}. Our position is narrower and more specific: compliance should be inferred as action-conditioned task context, not merely as a property label.
+
+\section{Hypothesis and Hidden Assumptions}
+The paper's thesis is that compliance is better modeled as a task context variable inferred through action, not a nuisance parameter.
+
+Operationally, we define task context as the portion of the interaction history that changes the effective compliance relevant to a downstream action. This includes the subtask, the contact regime, and the recent action trace. The claim is not that material properties vanish; the claim is that the value the robot should infer is not separable from what it is trying to do.
+
+This breaks common assumptions:
+\begin{enumerate}
+    \item compliance is a fixed scalar;
+    \item compliance is separable from action choice;
+    \item one estimate should serve every downstream task;
+    \item geometry and compliance can be disentangled from one grasp;
+    \item control can treat compliance as a static calibration quantity.
+\end{enumerate}
+
+\section{Runnable Evidence}
+We created a synthetic interaction dataset in which the effective compliance latent depends on object identity, task identity, and action history. An object-only model sees only the object and cannot explain task-sensitive compliance shifts. A task-context model receives object, task, and action features.
+
+The experiment is deliberately simple: it is not a benchmark claim, but a mechanistic sanity check that the broken assumption matters.
+
+\begin{table}[t]
+\centering
+\caption{Synthetic task-context study. The task-context model dominates the object-only estimator.}
+\begin{tabular}{lcc}
+\toprule
+Model & RMSE $\downarrow$ & Threshold Acc. $\uparrow$ \\
+\midrule
+Object-only & 0.8643 & 0.8038 \\
+Task-context & 0.1558 & 0.9625 \\
+\bottomrule
+\end{tabular}
+\label{tab:results}
+\end{table}
+
+The table values come from \texttt{paper/task\_context\_results.csv}, and the corresponding plot is shown in Figure~\ref{fig:context}. The gap is large enough to matter for a threshold decision, not just for regression error.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\linewidth]{task_context_effect.png}
+\caption{Synthetic latent compliance varies by task context even for the same object distribution.}
+\label{fig:context}
+\end{figure}
+
+\section{Discussion}
+The central benefit of the reframing is not a better stiffness regressor. It is a better causal variable for downstream manipulation. If compliance changes meaning across task context, then object-only estimation is the wrong abstraction boundary.
+
+The main limitation is that the current evidence is synthetic and does not yet establish a real-robot performance gain. The paper is therefore strongest as a mechanism paper with a clear thesis and an empirically supported counterexample to the object-only view. That limitation should stay explicit rather than being hidden behind broader claims.
+
+\section{Conclusion}
+Treating compliance as task context changes what the robot should infer, what it should control, and why compliance matters. That shift is small in wording but large in mechanism.
+
+\bibliographystyle{iclr2026_conference}
+\bibliography{references}
+\end{document}
