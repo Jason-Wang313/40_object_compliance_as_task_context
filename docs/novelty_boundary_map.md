@@ -64,3 +64,9 @@ The paper is novel only if compliance is treated as a latent task context inferr
 
 ### Field box
 Soft object manipulation and contact-rich manipulation are the field box, but the mechanism shift is about the abstraction boundary for compliance.
+
+## V2 boundary
+
+Inside the claim: action-conditioned task-context compliance in a synthetic setting where the task label and action trace are reliable.
+
+Outside the claim: unknown-task or noisy-task deployment. With 30% task-label flips, the full model's RMSE rises to 0.706 and threshold accuracy falls to 0.883.

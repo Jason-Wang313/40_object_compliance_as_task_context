@@ -21,3 +21,4 @@ Compliance in contact-rich manipulation is not just an object attribute or nuisa
 - Superior performance over every adaptive control baseline.
 - Causal interpretation of the latent without intervention/ablation evidence.
 - Any claim that the method is sufficient without action-conditioning.
+- V2 boundary: the full task-action interaction gives the best synthetic result, but task-label noise degrades it. At 30% task-label flips, RMSE rises to 0.706 and threshold accuracy falls to 0.883.

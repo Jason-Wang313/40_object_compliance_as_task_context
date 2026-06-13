@@ -1,0 +1,6 @@
+model,rmse,threshold_acc
+Object only,0.864347,0.803750
+Object + task,0.488980,0.896250
+Object + action,0.777352,0.810000
+Task + action,0.334341,0.913750
+Task-action interaction,0.155764,0.962500
