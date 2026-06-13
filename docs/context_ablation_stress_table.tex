@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering
+\caption{V2 context ablations. Task ID helps, action features help, and the task-action interaction is needed for the full synthetic gain.}
+\label{tab:context-ablation}
+\begin{tabular}{lcc}
+\toprule
+Model & RMSE $\downarrow$ & Threshold Acc. $\uparrow$ \\
+\midrule
+Object only & 0.864 & 0.804 \\
+Object + task & 0.489 & 0.896 \\
+Object + action & 0.777 & 0.810 \\
+Task + action & 0.334 & 0.914 \\
+Task-action interaction & 0.156 & 0.963 \\
+\bottomrule
+\end{tabular}
+\end{table}

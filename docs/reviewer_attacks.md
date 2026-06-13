@@ -12,6 +12,7 @@
 10. The result could be benchmark-specific and not a field-level shift.
 11. The synthetic experiment might be too simple to support the philosophical framing.
 12. The paper might be guilty of redefining an old concept without changing the mechanism.
+13. The task-context model may simply be using more features or a clean task label.
 
 ## Best responses the paper will need
 - Clear formal definition of task-context compliance.
@@ -19,3 +20,4 @@
 - Downstream control evidence.
 - Honest limitation on the scope of generalization.
 - A direct statement that the evidence is mechanistic and not yet a broad real-robot claim.
+- Add v2 ablations: object+task, object+action, task+action without interaction, full task-action interaction, and task-label noise.
