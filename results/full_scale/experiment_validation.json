@@ -1,0 +1,26 @@
+{
+  "status": "complete",
+  "expected_seed_rows": 322560,
+  "actual_seed_rows": 322560,
+  "expected_aggregate_rows": 40320,
+  "actual_aggregate_rows": 40320,
+  "represented_compliance_context_control_checks": 7431782400,
+  "figures": [
+    "calibration_abstention_tradeoff.pdf",
+    "noise_ood_sensitivity.pdf",
+    "regret_alias_tradeoff.pdf",
+    "representative_interaction_trace.pdf",
+    "task_regime_heatmap.pdf",
+    "unsafe_cost_tradeoff.pdf"
+  ],
+  "tables": [
+    "full_scale_boundary_failures.tex",
+    "full_scale_cost_abstention.tex",
+    "full_scale_main_performance.tex",
+    "full_scale_noise_sensitivity.tex",
+    "full_scale_object_summary.tex",
+    "full_scale_regime_stress.tex",
+    "full_scale_scale.tex",
+    "full_scale_task_summary.tex"
+  ]
+}
