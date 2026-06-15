@@ -1,52 +1,59 @@
 # Final Audit
 
-Generated: 2026-06-13 08:29:53 +01:00
+Generated: 2026-06-15 21:57:08 +01:00
 
 ## Decision
 
-Workshop-only / strong-revise. The mechanism is coherent and the ablations are now stronger, but the evidence remains a synthetic linear latent-compliance model with hand-designed task effects, no real robot, no tactile data, and no adaptive impedance or learned policy baseline.
+Final v3 full-scale verified. The manuscript is now a 25-page analytic
+submission-scale paper with a deterministic compliance-context suite, expanded
+protocol, figures, tables, stress tests, limitations, appendices,
+reproducibility records, and visual PDF verification.
 
 ## Thesis
 
-Object compliance can be better treated as action-conditioned task context than as a static object-only attribute.
+Object compliance should often be modeled as action-conditioned task context
+rather than only as a static object/material property. The control-relevant
+latent depends on task, action, contact history, regime, label reliability,
+calibration, and OOD/abstention behavior.
 
 ## Positive Evidence
 
-- Object-only estimator: RMSE 0.864 and threshold accuracy 0.804.
-- Object + task: RMSE 0.489 and threshold accuracy 0.896.
-- Object + action: RMSE 0.777 and threshold accuracy 0.810.
-- Task + action without interaction: RMSE 0.334 and threshold accuracy 0.914.
-- Full task-action interaction: RMSE 0.156 and threshold accuracy 0.963.
-
-## V2 Negative Evidence
-
-- The full model depends on reliable task/context labels.
-- At 10% task-label flips, RMSE rises to 0.439 and threshold accuracy falls to 0.930.
-- At 30% task-label flips, RMSE rises to 0.706 and threshold accuracy falls to 0.883.
-- At 50% task-label flips, RMSE rises to 0.947 and threshold accuracy falls to 0.805, approximately object-only threshold accuracy.
+- Full-scale suite covers 16 object families, 14 tasks, 12 regimes, 15 interfaces, and 8 seeds.
+- Runner generated 322,560 seed rows and 40,320 aggregate rows.
+- Represented compliance-context-control checks: 7,431,782,400.
+- Object-only label: RMSE 0.710, threshold accuracy 0.309, regret 0.832, unsafe force 0.752.
+- Task-action interaction: RMSE 0.240, threshold accuracy 0.779, regret 0.226.
+- Calibrated context encoder: RMSE 0.187, threshold accuracy 0.855, regret 0.071.
+- Uncertainty abstention: unsafe force 0.170, OOD failure 0.064.
+- Oracle latent context: threshold accuracy 0.937, regret 0.000.
 
 ## Remaining Weaknesses
 
-- Synthetic linear data-generation process.
-- Hand-coded task effects and interaction coefficients.
-- No real tactile traces or robot manipulation outcome.
-- No comparison to adaptive impedance control or learned policy baselines.
-- Bibliography contains placeholder-style entries.
+- No real tactile sensor logs.
+- No real robot manipulation outcome.
+- No trained tactile encoder or closed-loop controller.
+- OOD and label noise are analytic proxies.
+- The exact numbers are not physical performance claims.
 
 ## Reproducibility Artifacts
 
-- `paper/experiments.py`
-- `paper/task_context_results.csv`
-- `paper/task_context_effect.png`
-- `docs/context_ablation_stress.csv`
-- `docs/context_ablation_stress_table.tex`
-- `docs/task_label_noise_stress.csv`
-- `docs/task_label_noise_stress_table.tex`
+- `scripts/run_full_scale_compliance_context_suite.py`
+- `results/full_scale/seed_metrics.csv`
+- `results/full_scale/aggregate_metrics.csv`
+- `results/full_scale/noise_sensitivity.csv`
+- `results/full_scale/context_alias_metrics.csv`
+- `results/full_scale/experiment_summary.json`
+- `results/full_scale/experiment_validation.json`
+- `results/full_scale/validation.json`
+- `results/full_scale/*.tex`
+- `figures/full_scale/*.pdf`
 - `scripts/build_pdf.ps1`
 
 ## Artifact Policy
 
 - Canonical PDF path: `C:/Users/wangz/Downloads/40.pdf`
-- GitHub URL: `https://github.com/Jason-Wang313/40_object_compliance_as_task_context`
-- Visible Desktop copy: intentionally absent in v2.
-- Local generated paper PDF: removed after v2 build.
+- Pages: 25
+- File size: 373,659 bytes
+- SHA256: `C911F798D4C04F65867FAE19A200248D81ED9FEA9002A04089F02863C62D12B3`
+- Local generated paper PDF: absent after canonical build.
+- Visual render check: passed on the final Downloads PDF.

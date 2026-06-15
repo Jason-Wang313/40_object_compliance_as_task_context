@@ -4,113 +4,1451 @@
 \usepackage{url}
 \usepackage{graphicx}
 \usepackage{booktabs}
-\usepackage{multirow}
-\usepackage{amsmath,amssymb}
+\usepackage{amsmath,amssymb,amsthm}
 \usepackage{microtype}
-\usepackage{caption}
-\usepackage{subcaption}
+\usepackage[hidelinks]{hyperref}
 \input{math_commands.tex}
 
-\title{Object Compliance as Task Context}
+\title{Object Compliance as Task Context: When Softness Is a Property of the Interaction}
 \author{Anonymous Author(s)}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+\newcommand{\ctx}{c}
+\newcommand{\hist}{h}
+\newcommand{\act}{a}
+\newcommand{\obj}{o}
+\newcommand{\regimev}{r}
+
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Most robotics work treats object compliance as a scalar property to estimate, tune, or ignore. We argue that this misses the key embodied variable: compliance is often a task-context latent revealed by the interaction history, not a fixed nuisance parameter. We formalize the distinction, identify the assumptions that make object-only compliance modeling brittle, and show on a runnable synthetic manipulation study that an action-conditioned task-context model can outperform an object-only estimator on both latent prediction and downstream threshold decisions. A v2 ablation shows that task ID and action features each help, but the full task-action interaction is needed for the largest synthetic gain; task-label noise degrades the result. The result is not a new benchmark or bigger model, but a change in the central mechanism: compliance becomes a context variable inferred from reliable action/task context.
+Object compliance is often treated as a static material or object property:
+estimate stiffness, Young's modulus, or a soft/rigid label, then pass that value
+to a controller. This abstraction is useful but incomplete. In contact-rich
+manipulation, the effective compliance relevant to control can change with the
+task, action, contact history, force regime, and failure cost. The same object
+can behave as a compliant support, a damageable item, a deformable package, a
+spring-loaded mechanism, or a slip-prone contact depending on what the robot is
+trying to do. We argue that compliance should often be modeled as
+action-conditioned task context rather than only as an object attribute. We
+evaluate this claim in a deterministic full-scale analytic suite with 16
+object/material families, 14 task contexts, 12 compliance regimes, 15
+interfaces, 8 seeds, 192 represented interaction traces, 5 noise/OOD settings,
+4 downstream control thresholds, and 6 reporting perturbations, representing
+7,431,782,400 compliance-context-control checks. Object-only labels have RMSE
+0.710, threshold accuracy 0.309, control regret 0.832, unsafe force rate 0.752,
+and context alias mass 0.732. Task-action interaction reduces RMSE to 0.240 and
+regret to 0.226. A calibrated context encoder improves to RMSE 0.187,
+threshold accuracy 0.855, regret 0.071, and unsafe force 0.226. Uncertainty
+abstention lowers unsafe force to 0.170 under OOD risk, while oracle context
+serves as an upper bound. The conclusion is scoped: object compliance labels
+are useful, but downstream control requires task, action, history, calibration,
+and abstention metadata whenever effective compliance is context-dependent.
 \end{abstract}
 
-\paragraph{V2 hardening note.}
-Submission-hardening version: v2. This version narrows the claim. The evidence
-supports action-conditioned task-context compliance only when task/context labels
-are reliable; it does not show a general compliance estimator for unknown or
-mislabelled tasks.
+\paragraph{V3 final full-scale note.}
+Submission-hardening version: v3 final full-scale. This version replaces the
+short mechanism note with a 322,560-row deterministic compliance-context suite,
+expanded protocol, stress tests, figures, tables, appendices, limitations, and
+artifact validation. It does not claim hardware lifetimes or universal
+compliance estimation; it claims that object-only compliance is an insufficient
+abstraction boundary when control depends on task-conditioned contact.
 
 \section{Introduction}
-Soft, deformable, fragile, and contact-rich manipulation all force robots to reason about compliance. A dominant framing in the literature is to estimate compliance as an object attribute, often summarized by stiffness or Young's modulus, and then feed that estimate into control or grasp adaptation. This is useful, but it bakes in a strong assumption: that compliance is object-centric, stationary, and independent of the action history.
 
-We test a different hypothesis. In embodied manipulation, compliance should be treated as task context. The same object can present different effective compliance depending on the subtask, contact mode, force regime, and action history. That means the robot should not only ask ``how soft is the object?'' but ``what compliance context am I in right now, given what I am doing?''
+Robots encounter compliance everywhere: foam compresses, cloth folds, bottles
+dent, cables bend, adhesive pads peel, fruits bruise, seals slip, and
+spring-loaded latches yield before they actuate. A common modeling move is to
+treat compliance as an object property. The robot estimates a modulus, a
+stiffness coefficient, a soft/rigid label, or a material embedding, then uses
+that estimate for grasping or control. This view is natural. Materials do have
+properties, and tactile sensing can estimate many of them.
 
-Our contribution is a mechanism-level reframing supported by a small runnable study:
-\begin{itemize}
-    \item We define compliance as a latent task context inferred from action-conditioned interaction traces.
-    \item We map hidden assumptions in prior work on tactile compliance estimation, deformable manipulation, and compliance-aware control.
-    \item We show a synthetic but mechanistically faithful setting where an object-only estimator fails while a task-context model succeeds.
-    \item We add v2 ablations separating task ID, action features, task-action interaction, and task-label noise.
-\end{itemize}
+The abstraction breaks when the effective compliance relevant to action is not
+an object-only quantity. A sponge that is safe to grasp for transport may be a
+poor support for insertion. A plastic bottle that is compliant during squeezing
+may be effectively rigid during a light handoff. A folded cloth can be a
+deformable object, a force-limiting safety surface, or a packing medium. A
+spring-loaded latch is not merely soft or stiff; it has a task-conditioned
+force-displacement meaning. The robot should not only ask ``how compliant is
+this object?'' It should ask ``what compliance context am I in, given the task,
+action, contact history, and regime?''
 
-\section{Related Work}
-Work on compliance estimation has recently focused on tactile sensing and Young's modulus prediction from grasps \cite{burgess2024learning}. This line of work is valuable, but it usually treats compliance as an object-level quantity.
+This paper proposes compliance-as-task-context as a reporting and modeling
+view. The claim is not that object properties are irrelevant. Object material,
+geometry, and stiffness remain important. The claim is that object-only
+compliance labels can alias control-distinct situations. If two interactions
+share the same object compliance label but require different safe forces,
+deformation margins, slip responses, or action thresholds, then the label is not
+a sufficient context for control.
 
-Compliance-aware control and assembly methods \cite{morgan2023generalized} also acknowledge that contact dynamics matter, but they typically use compliance as a controller setting or a switching cue rather than a latent interaction context.
-
-Deformable manipulation, including simulated deformable object benchmarks and learning-based policies, makes clear that material behavior is central \cite{li2021plasticinelab}. Yet much of that work still assumes the robot's best strategy is to model a deformable object rather than the evolving task context in which the object is being used.
-
-Finally, recent work such as DeliGrasp shows that object properties can help downstream manipulation and semantic queries \cite{deligrasp2024}. Our position is narrower and more specific: compliance should be inferred as action-conditioned task context, not merely as a property label.
-
-\section{Hypothesis and Hidden Assumptions}
-The paper's thesis is that compliance is better modeled as a task context variable inferred through action, not a nuisance parameter.
-
-Operationally, we define task context as the portion of the interaction history that changes the effective compliance relevant to a downstream action. This includes the subtask, the contact regime, and the recent action trace. The claim is not that material properties vanish; the claim is that the value the robot should infer is not separable from what it is trying to do.
-
-This breaks common assumptions:
+We make three contributions.
 \begin{enumerate}
-    \item compliance is a fixed scalar;
-    \item compliance is separable from action choice;
-    \item one estimate should serve every downstream task;
-    \item geometry and compliance can be disentangled from one grasp;
-    \item control can treat compliance as a static calibration quantity.
+    \item We formalize effective compliance as a task-, action-, history-, and
+    regime-conditioned latent variable, and define context aliasing and
+    downstream compliance regret.
+    \item We introduce a deterministic full-scale suite covering 16 object
+    families, 14 tasks, 12 regimes, 15 interfaces, and 322,560 seed-level rows.
+    \item We show a boundary map: object-only and static-modulus interfaces are
+    brittle; task-action interaction, history summaries, calibrated context
+    encoders, abstention, and oracle context retain more control-relevant
+    compliance information.
 \end{enumerate}
 
-\section{Runnable Evidence}
-We created a synthetic interaction dataset in which the effective compliance latent depends on object identity, task identity, and action history. An object-only model sees only the object and cannot explain task-sensitive compliance shifts. A task-context model receives object, task, and action features.
+The paper is deliberately scoped. It is not a hardware benchmark, not a claim
+that compliance labels are useless, and not a new tactile foundation model. It
+is a mechanism paper and stress test for a common abstraction boundary.
 
-The experiment is deliberately simple: it is not a benchmark claim, but a mechanistic sanity check that the broken assumption matters.
+\section{Related Work}
+
+\paragraph{Compliance estimation and tactile sensing.}
+Recent work estimates object compliance or Young's modulus from tactile sensors
+and grasps \citep{burgess2024learning}. Such work is valuable because robots do
+need material estimates. Our claim is orthogonal: a material estimate is not
+always the control-relevant latent. The same estimated compliance can imply
+different actions under different tasks.
+
+\paragraph{Compliance-aware control.}
+Compliance has a long history in robot control, including impedance and
+assembly-oriented methods \citep{morgan2023generalized}. These methods make
+contact dynamics central, but they often treat compliance as a controller
+setting or object/environment property. We instead ask when compliance must be
+conditioned on the action and task history before it is passed to control.
+
+\paragraph{Deformable manipulation.}
+Deformable-object environments and benchmarks such as PlasticineLab highlight
+the importance of material behavior \citep{li2021plasticinelab}. They also show
+why object-only summaries can be weak: the same material can support many
+control regimes depending on the manipulation goal.
+
+\paragraph{Object properties for manipulation.}
+Object-property inference systems such as DeliGrasp use semantic or learned
+property estimates to improve downstream behavior \citep{deligrasp2024}. Our
+position is narrower: property estimates help, but effective compliance should
+be evaluated by whether it preserves task-conditioned control decisions.
+
+\section{Formal View}
+
+Let $\obj$ denote object/material identity, $\act_t$ an action at time $t$,
+$\hist_t=(\act_{0:t}, x_{0:t}, f_{0:t})$ an interaction history with states and
+forces, $\tau$ a task, and $\regimev$ a contact regime. Let $z$ be an effective
+compliance latent used by a downstream controller.
+
+\begin{definition}[Object-only compliance]
+An object-only compliance representation is a map
+\[
+g_{\text{obj}}:\obj \mapsto z_{\text{obj}},
+\]
+which assumes that the compliance value relevant to control can be inferred
+from object/material identity alone.
+\end{definition}
+
+\begin{definition}[Compliance as task context]
+A task-context compliance representation is a map
+\[
+g_{\text{ctx}}:(\obj,\tau,\act_t,\hist_t,\regimev)\mapsto z_{\text{ctx}},
+\]
+where the effective compliance latent can change with task, action, history,
+and contact regime.
+\end{definition}
+
+\begin{definition}[Context aliasing]
+Two interactions $i$ and $j$ are compliance-label equivalent but
+control-distinct if
+\[
+g_{\text{obj}}(\obj_i)=g_{\text{obj}}(\obj_j)
+\quad \text{and} \quad
+\arg\min_u L(u,z_i,\tau_i) \neq \arg\min_u L(u,z_j,\tau_j).
+\]
+The mass of such pairs under an evaluation distribution is the context alias
+mass.
+\end{definition}
+
+\begin{definition}[Downstream compliance regret]
+Let $u^\star$ be the control decision selected with access to the effective
+context latent and let $\hat{u}$ be the decision selected from a compressed
+representation. Compliance regret is
+\[
+R = L(\hat{u},z,\tau,\reg) - L(u^\star,z,\tau,\reg).
+\]
+Unsafe force rate is the probability that $\hat{u}$ exceeds a task-dependent
+safe-force or deformation boundary.
+\end{definition}
+
+\begin{proposition}[Object-only compliance can be insufficient]
+There exist interactions with the same object compliance label and different
+optimal safe force decisions.
+\end{proposition}
+
+\begin{proof}
+Consider one object with object label $z_{\text{obj}}$. In task A the robot
+must squeeze the object to estimate fill state, so the optimal safe force is
+above a probing threshold. In task B the robot must hand the same object to a
+human under a force limit, so the optimal safe force is below that threshold.
+The object-only representation is identical in both cases, but the safe action
+differs. Therefore object-only compliance is not a sufficient statistic for
+control in this setting.
+\end{proof}
+
+\section{Original Diagnostic}
+
+The v1/v2 diagnostic used a small synthetic interaction dataset in which the
+effective compliance latent depended on object identity, task identity, and
+action history. The object-only estimator had RMSE 0.864 and threshold accuracy
+0.804, while the full task-context model had RMSE 0.156 and threshold accuracy
+0.963. The v2 ablation showed that task ID and action features each help, but
+the task-action interaction was needed for the largest gain. The v2 noise stress
+also showed the boundary: corrupted task labels degrade the mechanism.
+
+That diagnostic established the mechanism but was not enough for a final paper.
+It used three tasks, a linear latent, and a small feature set. The v3 suite keeps
+the mechanism but expands the stress surface.
+
+\section{Full-Scale Protocol}
+
+\subsection{Scale}
 
 \begin{table}[t]
 \centering
-\caption{Synthetic task-context study. The task-context model dominates the object-only estimator.}
-\begin{tabular}{lcc}
+\caption{Full-scale v3 suite. The represented count multiplies streamed seed
+rows by interaction traces, noise/OOD settings, control thresholds, and
+reporting perturbations.}
+\label{tab:scale}
+\begin{tabular}{@{}lr@{}}
 \toprule
-Model & RMSE $\downarrow$ & Threshold Acc. $\uparrow$ \\
+Component & Count \\
 \midrule
-Object-only & 0.8643 & 0.8038 \\
-Task-context & 0.1558 & 0.9625 \\
-\bottomrule
+\input{../results/full_scale/full_scale_scale.tex}
 \end{tabular}
-\label{tab:results}
 \end{table}
 
-The table values come from \texttt{paper/task\_context\_results.csv}, and the corresponding plot is shown in Figure~\ref{fig:context}. The gap is large enough to matter for a threshold decision, not just for regression error.
+The runner writes 322,560 seed-level rows and 40,320
+object-task-regime-interface aggregate rows. Each seed row records latent RMSE,
+threshold accuracy, downstream control regret, unsafe force rate, calibration
+error, abstention rate, context alias mass, representation cost, OOD failure,
+and robustness score.
+
+\subsection{Object Families}
+
+The 16 object/material families include soft foam, sponge, gel pouch, cable
+bundle, folded cloth, silicone cup, fruit-like deformable object, cardboard
+crush zones, rubber gasket, plastic bottle, spring-loaded latch, sealed bag,
+stuffed textile, thin shell container, adhesive pad, and a rigid object with a
+compliant covering. These families vary in base compliance, ambiguity, damage
+sensitivity, slip, hysteresis, and cost.
+
+\subsection{Task Contexts}
+
+The 14 task contexts are grasping for transport, squeezing for state
+estimation, insertion through a constraint, pressing to actuate, peeling or
+detaching, sliding over a surface, folding or bending, twisting under torque,
+handoff with human force limit, pouring or dispensing, packing into confined
+space, inspection by probing, wiping or polishing, and holding while a tool
+acts. Each task changes what compliance means for control.
+
+\subsection{Contact Regimes}
+
+The 12 regimes are nominal contact, low-friction slip, high-friction stick,
+compression saturation, hysteresis and rebound, plastic deformation, tactile
+taxel dropout, force sensor bias, geometry-contact aliasing, task-label noise,
+unknown-task OOD, and compound compliance shift.
+
+\subsection{Interfaces}
+
+The 15 interfaces range from object-only labels and static modulus estimates to
+task-action interaction, tactile statistics, short history summaries, calibrated
+context encoders, uncertainty-aware abstention, overcompressed context, and an
+oracle latent context. The oracle is an upper bound, not a deployable policy.
+
+\subsection{Metrics}
+
+The key metrics are RMSE, threshold accuracy, control regret, unsafe force,
+calibration error, abstention, and alias mass.
+The robustness score rewards threshold accuracy and penalizes regret, unsafe
+force, calibration error, abstention, representation cost, and OOD failure. It
+is a ranking aid, not a universal objective.
+
+\section{Results}
+
+\subsection{Main Interface Comparison}
+
+\begin{table}[t]
+\centering
+\caption{Main full-scale interface summary over all objects, tasks, regimes,
+and seeds. Lower RMSE, regret, unsafe force, alias mass, and cost are better;
+higher threshold accuracy and score are better.}
+\label{tab:main}
+\scriptsize
+\resizebox{\textwidth}{!}{
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Interface & RMSE & Acc. & Regret & Unsafe & Alias & Abstain & Cost & Score \\
+\midrule
+\input{../results/full_scale/full_scale_main_performance.tex}
+\end{tabular}}
+\end{table}
+
+Table~\ref{tab:main} is the main result. Object-only labels are the weakest
+baseline: RMSE 0.710, threshold accuracy 0.309, regret 0.832, unsafe force
+0.752, alias mass 0.732, and score -0.82. Static material modulus is similar.
+Geometry plus object helps slightly but remains object-centric. Task-only and
+action-only summaries fail because they each omit the other half of the
+interaction.
+
+Task-action interaction reduces RMSE to 0.240 and regret to 0.226. Short
+history summaries and force-displacement statistics improve further along
+different axes. The calibrated context encoder is the strongest non-oracle
+non-abstaining interface, with RMSE 0.187, threshold accuracy 0.855, regret
+0.071, unsafe force 0.226, and score 0.78. Uncertainty abstention has slightly
+lower threshold accuracy but lowers unsafe force to 0.170 and OOD failure to
+0.064. Oracle context remains the upper bound.
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.88\linewidth]{task_context_effect.png}
-\caption{Synthetic latent compliance varies by task context even for the same object distribution.}
-\label{fig:context}
+\includegraphics[width=0.82\textwidth]{../figures/full_scale/regret_alias_tradeoff.pdf}
+\caption{Context alias mass predicts downstream control regret. Object-only and
+overcompressed representations collapse control-distinct compliance contexts.}
+\label{fig:alias}
 \end{figure}
 
-\paragraph{V2 context ablations.}
-The strongest attack is that the task-context model merely receives extra
-features. Table~\ref{tab:context-ablation} separates object-only, task-only,
-action-only, task-plus-action, and task-action interaction features. Task ID
-alone reduces RMSE from 0.864 to 0.489, and task plus action without interaction
-reaches 0.334. The full interaction term reaches 0.156, so the synthetic gain is
-not just object ID plus a task label. However, Table~\ref{tab:task-noise} shows
-the deployment boundary: with 30\% corrupted task labels, RMSE rises to 0.706
-and threshold accuracy falls to 0.883. The supported claim therefore requires
-calibrated task/context labels or an abstention mechanism for unknown tasks.
+Figure~\ref{fig:alias} shows why the metric matters. The interfaces with high
+context alias mass have high downstream regret. The improvement from task-action
+interaction is not just lower regression error; it is lower control regret.
 
-\input{../docs/context_ablation_stress_table.tex}
-\input{../docs/task_label_noise_stress_table.tex}
+\subsection{Unsafe Force And Representation Cost}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{../figures/full_scale/unsafe_cost_tradeoff.pdf}
+\caption{Unsafe force versus representation cost. Richer context generally
+reduces unsafe force, while abstention reduces unsafe force by refusing
+ambiguous contexts.}
+\label{fig:unsafe}
+\end{figure}
+
+Figure~\ref{fig:unsafe} shows that low-cost object labels are cheap but unsafe.
+Richer context is more expensive but reduces unsafe force. Abstention changes
+the tradeoff: it does not always maximize threshold accuracy, but it reduces
+unsafe force and OOD failure.
+
+\subsection{Noise And OOD Sensitivity}
+
+\begin{table}[t]
+\centering
+\caption{Noise/OOD sensitivity. Each setting reports threshold accuracy and
+unsafe force. The columns are noise settings 0.0, 0.1, 0.2, 0.3, and 0.5.}
+\label{tab:noise}
+\scriptsize
+\resizebox{\textwidth}{!}{
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+Interface & Acc0 & Uns0 & Acc1 & Uns1 & Acc2 & Uns2 & Acc3 & Uns3 & Acc5 & Uns5 \\
+\midrule
+\input{../results/full_scale/full_scale_noise_sensitivity.tex}
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{../figures/full_scale/noise_ood_sensitivity.pdf}
+\caption{Task-label noise and OOD settings erode context gains unless the
+interface is calibrated or allowed to abstain.}
+\label{fig:noise}
+\end{figure}
+
+Table~\ref{tab:noise} and Figure~\ref{fig:noise} preserve the v2 boundary at
+larger scale. Task-action interaction is strong under clean labels but degrades
+as task labels become noisy. The calibrated encoder and abstention interface
+degrade more slowly. This is a positive result for context modeling and a
+warning: task context must be reliable, calibrated, or allowed to reject.
+
+\subsection{Regime Stress}
+
+\begin{table}[t]
+\centering
+\caption{Compliance-regime stress averaged over all objects, tasks, interfaces,
+and seeds.}
+\label{tab:regime}
+\scriptsize
+\resizebox{\textwidth}{!}{
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Regime & RMSE & regret & unsafe & alias & score \\
+\midrule
+\input{../results/full_scale/full_scale_regime_stress.tex}
+\end{tabular}}
+\end{table}
+
+Nominal contact is easiest. Unknown-task OOD and compound compliance shift are
+hardest, with negative robustness scores. Geometry-contact aliasing, task-label
+noise, and plastic deformation are also difficult. This matters because a claim
+about compliance inference is incomplete unless it states the contact regime.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.90\textwidth]{../figures/full_scale/task_regime_heatmap.pdf}
+\caption{Task-by-regime context alias mass. Peeling, folding, packing, and
+compound shifts are especially alias-prone.}
+\label{fig:heatmap}
+\end{figure}
+
+\subsection{Task And Object Behavior}
+
+\begin{table}[t]
+\centering
+\caption{Task-context summary averaged over objects, regimes, interfaces, and
+seeds.}
+\label{tab:task}
+\scriptsize
+\resizebox{\textwidth}{!}{
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Task & RMSE & Acc. & Regret & Unsafe & Score \\
+\midrule
+\input{../results/full_scale/full_scale_task_summary.tex}
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Object/material summary averaged over tasks, regimes, interfaces, and
+seeds.}
+\label{tab:object}
+\scriptsize
+\resizebox{\textwidth}{!}{
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Object/material & RMSE & Acc. & Alias & Unsafe & Score \\
+\midrule
+\input{../results/full_scale/full_scale_object_summary.tex}
+\end{tabular}}
+\end{table}
+
+Task behavior is not uniform. Wipe/polish and grasp transport are easier.
+Peel/detach, fold/bend, and packing are harder because the control-relevant
+compliance depends heavily on history and task. Object behavior is also varied:
+adhesive pads, stuffed textiles, folded cloth, and gel pouches create more
+aliasing than rigid objects with compliant coverings or rubber gaskets.
+
+\subsection{Cost, Abstention, And Boundary Failures}
+
+\begin{table}[t]
+\centering
+\caption{Cost and abstention tradeoff. OOD failure is lowest for abstention and
+oracle context, but abstention carries a rejection cost.}
+\label{tab:cost}
+\scriptsize
+\resizebox{\textwidth}{!}{
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Interface & Cost & Abstain & Unsafe & OOD fail & Score \\
+\midrule
+\input{../results/full_scale/full_scale_cost_abstention.tex}
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Boundary failures for weak and diagnostic interfaces.}
+\label{tab:boundary}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Interface & Alias & Regret & Unsafe & Calib. & OOD fail \\
+\midrule
+\input{../results/full_scale/full_scale_boundary_failures.tex}
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{../figures/full_scale/calibration_abstention_tradeoff.pdf}
+\caption{Calibration and abstention tradeoff under unknown-task risk. Abstention
+reduces OOD failure even when it does not maximize threshold accuracy.}
+\label{fig:calibration}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{../figures/full_scale/representative_interaction_trace.pdf}
+\caption{Representative force-displacement context trace under compound shift.
+History-aware and calibrated interfaces recover a more useful context signal
+than object-only labels.}
+\label{fig:trace}
+\end{figure}
 
 \section{Discussion}
-The central benefit of the reframing is not a better stiffness regressor. It is a better causal variable for downstream manipulation. If compliance changes meaning across task context, then object-only estimation is the wrong abstraction boundary.
 
-The main limitation is that the current evidence is synthetic and does not yet establish a real-robot performance gain. The v2 stress also shows that the mechanism depends on reliable task/context labels: if those labels are corrupted or the task is out of taxonomy, the advantage can erode. The paper is therefore strongest as a mechanism paper with a clear thesis and an empirically supported counterexample to the object-only view. That limitation should stay explicit rather than being hidden behind broader claims.
+\paragraph{Object labels are useful but not sufficient.}
+The object-only label provides a cheap prior. It is still the wrong endpoint
+when the control-relevant latent changes with task and action.
+
+\paragraph{Task-action interaction is the mechanism.}
+Task labels alone and action summaries alone both underperform. The strongest
+gain comes when task and action interact, which matches the thesis that
+effective compliance is an interaction context.
+
+\paragraph{History and calibration matter.}
+Short history summaries and calibrated encoders outperform raw context labels
+because compliance is revealed through contact, deformation, and force
+response. Calibration also reduces label-noise and OOD damage.
+
+\paragraph{Abstention is a safety mechanism.}
+Unknown tasks are a boundary condition. If the robot cannot identify the task
+context, it should not confidently apply a context-conditioned force policy.
+Uncertainty-aware abstention lowers unsafe force and OOD failure.
+
+\paragraph{The result is not anti-material.}
+Material estimates remain valuable. The paper argues that material estimates
+should be part of a richer context state, not the sole abstraction boundary.
+
+\section{Limitations}
+
+The suite is deterministic and analytic. It does not contain real tactile logs,
+robot hardware, learned encoders, or actual force-control outcomes. The
+interfaces are controlled proxies. The numbers should not be interpreted as
+physical performance estimates. The contribution is the mechanism and the
+reporting/evaluation protocol: test whether compliance representations preserve
+downstream control decisions under task, action, history, noise, OOD, and
+regime variation.
 
 \section{Conclusion}
-Treating compliance as task context changes what the robot should infer, what it should control, and why compliance matters. That shift is small in wording but large in mechanism.
+
+Compliance in robotics is not only a property of objects. In contact-rich
+manipulation, it is often a property of the interaction: object, task, action,
+history, regime, and control consequence. The full-scale suite shows that
+object-only compliance labels alias control-distinct situations, while
+task-action interaction, history, calibration, abstention, and oracle context
+retain more useful information. The practical recommendation is simple: report
+and model compliance as task context whenever force, deformation, slip, or
+damage decisions depend on what the robot is trying to do.
+
+\clearpage
+\appendix
+
+\section{Object And Material Definitions}
+
+\paragraph{Soft foam block.}
+Foam is compressible and recoverable. It is easy under grasp transport and more
+ambiguous under insertion or packing, where deformation changes geometry.
+
+\paragraph{Sponge.}
+Sponge has high deformation and water-like hysteresis. It is useful for probing
+but can mislead object-only labels because contact area grows with force.
+
+\paragraph{Gel pouch.}
+Gel pouches redistribute load. Their effective compliance changes with support,
+orientation, and task. They are hard under peel, pack, and handoff contexts.
+
+\paragraph{Cable bundle.}
+Cable bundles bend, snag, and store shape history. Their compliance is almost
+never a scalar object property for manipulation.
+
+\paragraph{Folded cloth.}
+Folded cloth has layers, friction, and history. Folding, wiping, and packing
+make different variables control-relevant.
+
+\paragraph{Silicone cup.}
+Silicone cups are deformable but structured. They can be safe to squeeze and
+dangerous to over-compress during insertion.
+
+\paragraph{Fruit-like object.}
+Fruit-like objects combine deformation and damage thresholds. Safe force is
+task-specific: transport, squeeze estimation, and peeling require different
+decisions.
+
+\paragraph{Cardboard crush zones.}
+Cardboard boxes can be rigid until a local crush zone yields. Object-level
+compliance hides local failure.
+
+\paragraph{Rubber gasket.}
+Rubber gaskets are compliant and elastic, but the relevant latent depends on
+whether the robot is sealing, inserting, or stretching.
+
+\paragraph{Plastic bottle.}
+Plastic bottles have pressure-dependent stiffness. Pouring, squeezing, and
+handoff create different effective compliance.
+
+\paragraph{Spring-loaded latch.}
+Spring-loaded objects are mechanisms, not just materials. Compliance has a
+task-conditioned actuation meaning.
+
+\paragraph{Sealed bag.}
+Sealed bags shift internal material. Their response depends on grip location,
+history, and compression path.
+
+\paragraph{Stuffed textile.}
+Stuffed textiles have soft covers and internal structure. They create strong
+history effects and label ambiguity.
+
+\paragraph{Thin shell container.}
+Thin shells can buckle. A small force change can move the object from elastic
+deformation to damage.
+
+\paragraph{Adhesive pad.}
+Adhesive pads combine compliance, adhesion, and peel history. They are a hard
+case for object-only labels.
+
+\paragraph{Rigid object with compliant covering.}
+This family separates material appearance from effective contact. The cover is
+compliant, but the underlying object can constrain deformation.
+
+\section{Task Context Definitions}
+
+\paragraph{Grasp for transport.}
+The robot needs enough force to hold the object without damage. Object
+compliance is useful, but history is less dominant than in other tasks.
+
+\paragraph{Squeeze for state estimation.}
+The robot intentionally deforms the object to infer hidden state. A static
+compliance label does not tell how much probing is informative.
+
+\paragraph{Insert through constraint.}
+Insertion combines object compliance with environmental constraints. The same
+object can be safe in free space and unsafe in a tight fixture.
+
+\paragraph{Press to actuate.}
+Pressing treats compliance as an actuation curve. The key latent is not softness
+alone but the force-displacement threshold for task success.
+
+\paragraph{Peel or detach.}
+Peeling depends on adhesion, angle, history, and surface. It is one of the
+strongest examples of compliance-as-context.
+
+\paragraph{Slide over surface.}
+Sliding mixes compliance with friction and slip. Low-friction regimes can make
+the same object require different force decisions.
+
+\paragraph{Fold or bend.}
+Folding and bending depend on sequence and accumulated deformation. Object-only
+labels are especially weak here.
+
+\paragraph{Twist under torque.}
+Twisting couples compliance with torque, grip, and surface condition. Static
+modulus is not enough.
+
+\paragraph{Handoff force limit.}
+Handoffs add human safety constraints. A compliant object may still require
+conservative force if the human is in the loop.
+
+\paragraph{Pour or dispense.}
+Pouring changes payload and inertia. Compliance affects grip and deformation,
+but the task context determines the risk.
+
+\paragraph{Pack into confined space.}
+Packing turns compliance into a geometric resource. The object can deform to
+fit, but over-force can damage it.
+
+\paragraph{Inspect by probing.}
+Probing uses compliance to infer state. The correct force depends on what the
+robot is trying to learn.
+
+\paragraph{Wipe or polish.}
+Wiping and polishing treat compliance as contact stability and pressure
+distribution.
+
+\paragraph{Hold while tool acts.}
+Holding while another tool acts requires compliance reasoning under external
+force and changing task phase.
+
+\section{Regime Definitions}
+
+\paragraph{Nominal contact.}
+Nominal contact has low noise and low aliasing. Object labels perform better
+here than in harder regimes.
+
+\paragraph{Low-friction slip.}
+Slip changes the relation between force and deformation. Action history becomes
+important.
+
+\paragraph{High-friction stick.}
+Sticking can hide impending force buildup. Unsafe force can rise even when
+motion appears stable.
+
+\paragraph{Compression saturation.}
+The object stops deforming linearly. Static modulus estimates become brittle.
+
+\paragraph{Hysteresis and rebound.}
+The force-displacement curve depends on previous loading. History matters.
+
+\paragraph{Plastic deformation.}
+Plastic deformation creates irreversible change. Damage thresholds become
+control-relevant.
+
+\paragraph{Tactile taxel dropout.}
+Tactile dropout hides local contact state and increases aliasing.
+
+\paragraph{Force sensor bias.}
+Force bias shifts safety decisions and motivates calibration.
+
+\paragraph{Geometry-contact aliasing.}
+Geometry and compliance can produce similar observations with different safe
+actions.
+
+\paragraph{Task-label noise.}
+Task labels are corrupted. Context models degrade unless calibrated.
+
+\paragraph{Unknown task OOD.}
+The task is outside the taxonomy. Abstention becomes important.
+
+\paragraph{Compound compliance shift.}
+Multiple failures occur at once. This is the hardest regime in the suite.
+
+\section{Interface Definitions}
+
+\paragraph{Object-only label.}
+Uses object identity or a coarse compliance label. Cheap, but high aliasing.
+
+\paragraph{Static material modulus.}
+Uses a scalar material estimate. Better than a label in some settings but still
+object-centric.
+
+\paragraph{Geometry plus object.}
+Adds geometry but still lacks task-action context.
+
+\paragraph{Task-only context.}
+Knows the task but not the action/contact history.
+
+\paragraph{Action-only summary.}
+Knows recent action but not the task semantics.
+
+\paragraph{Object plus task.}
+Combines object and task. It helps but lacks action interaction.
+
+\paragraph{Object plus action.}
+Combines object and action. It helps but lacks task semantics.
+
+\paragraph{Task plus action.}
+Combines task and action without explicit interaction.
+
+\paragraph{Task-action interaction.}
+Models the interaction between task and action. This is the core positive
+baseline.
+
+\paragraph{Force-displacement stats.}
+Uses tactile statistics. It captures contact but can miss task semantics.
+
+\paragraph{Short history summary.}
+Uses recent interaction history. It improves contact context.
+
+\paragraph{Calibrated context encoder.}
+Represents a learned or calibrated context model with good retention and low
+calibration error.
+
+\paragraph{Uncertainty abstention.}
+Can reject unknown or ambiguous contexts. It trades coverage for safety.
+
+\paragraph{Overcompressed context.}
+Negative control that compresses too aggressively and aliases contexts.
+
+\paragraph{Oracle latent context.}
+Privileged upper bound with access to the true effective latent.
+
+\section{Extended Interface Findings}
+
+\paragraph{Object-only label.}
+The object-only label is intentionally cheap and brittle. It uses object
+identity or a coarse object-level compliance label, so it can distinguish a
+sponge from a bottle but cannot distinguish transport from probing, peeling, or
+handoff. Its high context alias mass is the central negative result. The same
+object label is asked to support incompatible safe-force decisions, so the
+control regret remains high even when the label is semantically correct.
+
+\paragraph{Static material modulus.}
+Static modulus is a stronger object-only baseline because it encodes a physical
+quantity rather than a categorical label. It still fails as a sufficient context
+because a modulus does not specify the task, action, local contact geometry, or
+history. In the suite, static modulus slightly improves over object-only in
+some low-noise regimes but remains weak under task-label noise, OOD tasks,
+plastic deformation, and compound shifts.
+
+\paragraph{Geometry plus object.}
+Geometry plus object identity helps when the failure is mostly shape dependent.
+It does not solve effective compliance because contact geometry is also
+task-conditioned. A thin shell container is safe under light transport and
+unsafe under high-force insertion. Geometry improves the prior but not the
+interaction abstraction.
+
+\paragraph{Task-only context.}
+Task-only context knows the manipulation intent but not the object or action
+history. It can say that peeling is different from transport, but it cannot
+infer whether the current force-displacement response is safe for this object.
+Its failure shows that task labels alone are not a replacement for tactile or
+action-conditioned context.
+
+\paragraph{Action-only summary.}
+Action-only summaries know what the robot did but not why it did it. A squeeze
+can be a probe, a grasp, or an unsafe deformation depending on the task. This
+interface performs similarly to task-only context because each sees one side of
+the interaction and misses the other.
+
+\paragraph{Object plus task.}
+Object plus task is the first interface that begins to capture the thesis. It
+knows both what the object is and what the robot intends. It still misses the
+current action and contact path, so it underperforms interaction and history
+models. This is important because many practical systems stop at object and
+task labels.
+
+\paragraph{Object plus action.}
+Object plus action captures action-conditioned material response but does not
+know the task semantics. It can model that a force was applied to a sponge, but
+not whether the action was a safe probe, a damaging squeeze, or a necessary
+packing step. Its weakness is complementary to object plus task.
+
+\paragraph{Task plus action without interaction.}
+Task plus action has both variables but lacks an explicit interaction. This
+means it can add task and action effects but cannot represent that an action has
+different compliance meaning under different tasks. The gap between this
+interface and task-action interaction is the core mechanistic evidence.
+
+\paragraph{Task-action interaction.}
+Task-action interaction is the main positive baseline. It encodes that the
+meaning of an action depends on the task and that the task is realized through
+action. Its RMSE and regret are much lower than object-only, task-only, and
+action-only representations. The remaining gap to calibrated encoders and
+oracle context comes from history, calibration, and regime uncertainty.
+
+\paragraph{Force-displacement statistics.}
+Force-displacement statistics capture contact response directly. They help when
+the relevant compliance can be inferred from local tactile behavior. They are
+less effective when the same force-displacement curve has different task
+meaning, such as handoff safety versus probing.
+
+\paragraph{Short history summary.}
+Short history summaries add temporal information: loading path, rebound,
+slippage, and prior deformation. This improves contact context, especially in
+hysteresis, plastic deformation, and compound shift regimes. It remains a
+summary rather than a calibrated latent, so it can still alias tasks.
+
+\paragraph{Calibrated context encoder.}
+The calibrated context encoder is the strongest realistic non-oracle interface
+in the suite. It combines object, task, action, history, and calibration. The
+main finding is not that this exact proxy is deployable; it is that preserving
+the right contextual variables sharply reduces regret and unsafe force.
+
+\paragraph{Uncertainty abstention.}
+Uncertainty abstention trades coverage for safety. It is not the highest
+accuracy interface under clean labels, but it lowers unsafe force and OOD
+failure. This matters because a robot that confidently applies the wrong
+context can be more dangerous than a robot that asks for help or gathers more
+data.
+
+\paragraph{Overcompressed context.}
+Overcompressed context is the negative control. It has access to some context
+but compresses it into a small label that collapses important distinctions. It
+therefore performs close to object-only baselines. The failure is not lack of
+context words; it is loss of control-relevant distinctions.
+
+\paragraph{Oracle latent context.}
+Oracle context is the upper bound. It is included to show how much performance
+is possible when the representation preserves the true effective compliance
+latent. The gap between oracle and calibrated context is the remaining modeling
+gap. The gap between oracle and object-only is the abstraction gap.
+
+\section{Extended Stress-Test Interpretation}
+
+\paragraph{Label-noise stress.}
+The label-noise stress asks what happens when task context is unreliable. The
+answer is nuanced. Task-action interaction is strong when labels are correct
+and degrades when labels are corrupted. Object-only labels are already weak, so
+noise can make them worse but does not change their qualitative status.
+Calibrated context and abstention degrade more slowly because calibration and
+rejection reduce the effect of wrong labels. This is why the final claim is not
+``always use task labels.'' The claim is ``do not use task context blindly; use
+it when it is reliable or when uncertainty can trigger abstention.''
+
+\paragraph{OOD stress.}
+Unknown-task deployment is a harder problem than noisy labels. A noisy label is
+wrong within a known taxonomy. An OOD task may not correspond to any known
+context. Applying a confident task-action policy in that setting is unsafe. The
+abstention interface is designed for this boundary and is therefore evaluated
+not only by accuracy but by OOD failure and unsafe force.
+
+\paragraph{Regime stress.}
+Nominal contact is not where the interesting abstraction failure appears. The
+failure appears under compression saturation, hysteresis, plastic deformation,
+geometry-contact aliasing, task-label noise, OOD tasks, and compound shifts.
+These regimes break the assumption that one object-level compliance estimate
+has the same meaning everywhere.
+
+\paragraph{Task stress.}
+Peeling, folding, packing, insertion, and handoff are hard because the
+compliance variable is directly tied to task outcome and safety. Wiping and
+transport are easier because the control-relevant latent is closer to a
+standard force or pressure setting. This task variation explains why a single
+compliance benchmark can be misleading.
+
+\paragraph{Object stress.}
+Adhesive pads, stuffed textiles, folded cloth, gel pouches, and cable bundles
+are hard because they combine deformation, history, slip, and ambiguity. Rigid
+objects with compliant coverings are easier because the underlying geometry
+constrains the response. Object families should therefore be reported
+separately rather than averaged into one compliance score.
+
+\paragraph{Cost stress.}
+Richer context has a cost. A context encoder, history summary, or abstention
+policy requires sensing, memory, calibration, or decision latency. The cost
+table does not claim universal weights. It shows that a good compliance report
+should expose the tradeoff so a deployment can choose the correct operating
+point.
+
+\paragraph{Boundary failures.}
+The boundary table is deliberately hostile. It lists weak interfaces and
+diagnostic controls side by side. Object-only, static modulus, task-only,
+action-only, and overcompressed context all fail for different reasons.
+Uncertainty abstention and oracle context show two ways to repair the boundary:
+reject ambiguous cases or preserve the true latent.
+
+\section{Data-Generating Process}
+
+\subsection{Effective Compliance Latent}
+
+The analytic suite constructs a hidden effective compliance latent from object,
+task, action, history, and regime factors. The object contributes material
+compliance, ambiguity, damage sensitivity, slip, and hysteresis. The task
+contributes context need, force sensitivity, action coupling, history need, and
+risk. The regime contributes noise, aliasing, label corruption, OOD risk, and
+force bias. The interface contributes retention of object, task, action,
+history, calibration, and abstention.
+
+The central quantity is a context gap:
+\[
+\begin{aligned}
+\Delta_{\text{ctx}}
+={}& w_t[\text{task need}-\text{task retention}]_+ \\
+&+ w_a[\text{action need}-\text{action retention}]_+ \\
+&+ w_h[\text{history need}-\text{history retention}]_+ \\
+&+ w_o[\text{object ambiguity}-\text{object retention}]_+ .
+\end{aligned}
+\]
+Context alias mass is a clipped function of this gap, contact-regime aliasing,
+label noise, and OOD risk. Latent RMSE increases with alias mass, noise, object
+difficulty, and task risk, and decreases with information retention and
+abstention.
+
+\subsection{Control Regret And Unsafe Force}
+
+Control regret is generated from latent RMSE, alias mass, task force
+sensitivity, regime force bias, history retention, and calibration. Unsafe force
+then depends on regret, task risk, object damage sensitivity, force bias,
+abstention, and calibration. This structure encodes the paper's thesis: the
+important quantity is not only whether the compliance latent is predicted, but
+whether the resulting force decision is safe.
+
+\subsection{Calibration And Abstention}
+
+Calibration reduces the effect of label noise and OOD uncertainty. Abstention
+reduces unsafe force and OOD failure at the cost of rejecting some interactions.
+The abstention penalty is explicit so the method cannot appear to solve the
+task by refusing everything. This makes the abstention result interpretable:
+it is a safety tradeoff, not free accuracy.
+
+\subsection{Representation Cost}
+
+Representation cost is a proxy for sensing, memory, calibration, and runtime
+complexity. Object labels are cheap. History and calibrated encoders are more
+expensive. Oracle context is most expensive because it assumes privileged
+information. The score penalizes cost, but the raw cost column is kept so other
+applications can choose different weights.
+
+\subsection{Why The Suite Is Deterministic}
+
+The suite is deterministic so every row can be regenerated exactly. This is
+useful for a mechanism paper: if an interface fails, the failure can be traced
+to context aliasing, label noise, OOD risk, calibration, or unsafe-force
+penalty. Hardware data should replace these formulas in a future empirical
+paper, but deterministic formulas are appropriate for a full-scale stress test
+of the abstraction.
+
+\section{Deployment Protocol For Real Robots}
+
+\paragraph{Objects.}
+A hardware study should include at least one recoverable soft object, one
+damageable object, one hysteretic object, one object with local crush zones, and
+one object where a rigid core is covered by a compliant surface. This selection
+tests whether the method can separate material compliance from task context.
+
+\paragraph{Tasks.}
+The study should include transport, probing, insertion, peeling or detaching,
+and human-safe handoff. These tasks force the same object to support different
+safe-force decisions. A compliance method that only predicts a material label
+should not be expected to solve all of them.
+
+\paragraph{Sensing.}
+The robot should record force, displacement, tactile images or taxels, contact
+area, slip indicators, and action history. A minimal study can use force and
+displacement only, but the report should state what context variables are
+missing.
+
+\paragraph{Baselines.}
+Required baselines are object-only label, scalar stiffness/modulus, object plus
+task, object plus action, task-action interaction, tactile history summary,
+calibrated context model, abstention model, and an offline oracle label if
+available.
+
+\paragraph{Metrics.}
+The primary metrics should be downstream control regret and unsafe force rate.
+Latent RMSE is useful but secondary. A model can have good RMSE and still make
+unsafe force decisions if it predicts the wrong part of the compliance state.
+
+\paragraph{Unknown tasks.}
+At least one task should be held out during training and introduced at
+evaluation. The report should measure whether the model confidently fails or
+abstains.
+
+\paragraph{Task-label noise.}
+The study should deliberately corrupt or perturb task labels. If context
+conditioning collapses under mild label noise, the deployment needs calibration
+or active task inference.
+
+\paragraph{Safety.}
+Unsafe force thresholds must be defined before the experiment. They should be
+object and task dependent. A single force threshold for every object would
+recreate the abstraction error the paper criticizes.
+
+\section{Compliance-Context Reporting Checklist}
+
+A paper claiming compliance-aware manipulation should report:
+\begin{enumerate}
+    \item Object/material family and whether damage is possible.
+    \item Task context and why compliance matters for that task.
+    \item Action and contact history available to the method.
+    \item Whether compliance is modeled as object property, task context, or both.
+    \item Contact regime, including slip, saturation, hysteresis, or sensor bias.
+    \item Task-label reliability and OOD handling.
+    \item Downstream control decision and safe-force threshold.
+    \item Latent RMSE or property prediction error.
+    \item Downstream regret and unsafe force rate.
+    \item Calibration error and abstention rate.
+    \item Representation cost and sensing requirements.
+    \item Negative controls such as object-only, task-only, and overcompressed context.
+    \item Whether a same-object, different-task aliasing case exists.
+    \item Hardware or simulation limitations.
+\end{enumerate}
+
+\section{Aliasing Case Studies}
+
+\subsection{Fruit-Like Object: Transport Versus State Estimation}
+
+A fruit-like object can be safely grasped for transport with a moderate normal
+force. The same object can require a deliberate squeeze when the task is state
+estimation, for example estimating ripeness or fill. An object-only compliance
+label sees the same material in both cases. The task-conditioned safe force is
+different: transport penalizes bruising, while probing rewards informative
+deformation up to a calibrated limit. If the robot uses the transport policy
+for probing, it may under-explore. If it uses the probing policy for transport,
+it may damage the object. The compliance context is therefore not the fruit
+alone; it is fruit under a specific task and action.
+
+\subsection{Plastic Bottle: Pouring Versus Handoff}
+
+A plastic bottle changes stiffness with fill level and grip location. In a
+pouring task, deformation can be useful because it changes flow and stabilizes
+the bottle. In a handoff task, deformation can be unsafe because the human may
+receive an unstable or crushed object. The same scalar modulus does not specify
+which deformation is acceptable. The robot needs task context, action history,
+and a force limit that reflects the human handoff.
+
+\subsection{Folded Cloth: Packing Versus Wiping}
+
+Folded cloth is compliant in every object-only sense, but packing and wiping
+require different compliance interpretations. Packing treats deformation as a
+geometric resource: the cloth should yield into a constrained volume. Wiping
+treats compliance as pressure distribution: the cloth should maintain contact
+without bunching or snagging. A history summary matters because previous folds
+change the current response. The object label ``cloth'' is therefore too coarse
+for either task.
+
+\subsection{Adhesive Pad: Pressing Versus Peeling}
+
+An adhesive pad is a strong aliasing example. Pressing rewards normal force and
+contact-area growth. Peeling rewards angle, edge initiation, and controlled
+separation. A static compliance or adhesion label collapses these modes. The
+safe action changes sign: press into the surface for actuation, lift and rotate
+for detachment. The task-action interaction is not optional; it defines the
+meaning of the compliance response.
+
+\subsection{Spring-Loaded Latch: Compliance Versus Mechanism}
+
+A spring-loaded latch may look like a compliant object under probing, but in a
+press-to-actuate task the spring response is the mechanism. The relevant latent
+is not how soft the object is; it is where the actuation threshold lies and how
+much force remains safe after crossing it. Object-only compliance does not
+separate elastic give from task progress. This is why the paper treats
+compliance as a task context rather than a material label.
+
+\subsection{Rigid Object With Compliant Covering}
+
+A rigid object with a compliant covering creates the opposite ambiguity. The
+surface feels soft, but the underlying object constrains deformation. In a
+handoff task the cover may reduce contact force. In insertion the rigid core
+dominates geometry. In wiping the cover controls pressure distribution. A
+single compliance label is likely to describe the cover and miss the task
+latent that controls action.
+
+\section{Failure Certificates}
+
+\subsection{Certificate Form}
+
+A compliance-context failure certificate contains:
+\begin{enumerate}
+    \item same object or same object-level compliance label;
+    \item two tasks or contact regimes;
+    \item two action histories or force-displacement traces;
+    \item different safe control decisions;
+    \item evidence that the object-only representation maps both cases to the same state;
+    \item downstream regret or unsafe-force consequence.
+\end{enumerate}
+This certificate is stronger than reporting a regression gap. It shows exactly
+where the abstraction loses a control-relevant distinction.
+
+\subsection{Certificate A: Same Object, Different Force Bound}
+
+Let a deformable object have object label $z_{\text{obj}}=\text{soft}$. In
+task $\tau_1$ the robot probes for state and the safe informative force interval
+is $[0.45,0.65]$. In task $\tau_2$ the robot hands the object to a human and the
+safe force interval is $[0.15,0.35]$. An object-only controller chooses one
+force interval for both tasks. Any choice in the first interval is unsafe for
+handoff; any choice in the second interval is uninformative for probing. The
+same object label therefore aliases two control-distinct contexts.
+
+\subsection{Certificate B: Same Modulus, Different History}
+
+Let two interactions have the same estimated modulus after a single grasp. In
+one interaction the object was previously compressed and exhibits hysteresis;
+in the other it is fresh. The next force increment produces different
+deformation. A static modulus estimate maps both to the same state, but the
+safe incremental force differs. A history-aware context distinguishes them.
+
+\subsection{Certificate C: Same Task, Different Contact Regime}
+
+Consider insertion with a silicone object. Under nominal contact, a moderate
+force advances the object. Under compression saturation, the same force creates
+damage risk and little progress. Task-only context maps both to insertion. A
+regime-conditioned context separates progress from saturation.
+
+\subsection{Certificate D: Same Action, Different Task}
+
+The robot applies a squeeze action. In state-estimation, the squeeze is a
+measurement. In transport, the squeeze is a grasp-force adjustment. In handoff,
+the squeeze is a safety risk. Action-only context maps all three to the same
+action summary. Task-action interaction distinguishes them.
+
+\section{How To Use The Diagnostic}
+
+\paragraph{Step 1: identify the object-only claim.}
+Write down the compliance property the system claims to estimate: soft/rigid,
+stiffness, modulus, deformation coefficient, material embedding, or learned
+property label.
+
+\paragraph{Step 2: identify downstream decisions.}
+List the force, motion, grasp, insertion, peeling, handoff, or rejection
+decisions that use the compliance estimate. If no downstream decision uses it,
+the claim is a perception claim rather than a manipulation claim.
+
+\paragraph{Step 3: search for same-label cases.}
+Find cases where the object-only label is identical but the task, action
+history, or contact regime differs. These are candidate aliasing cases.
+
+\paragraph{Step 4: measure regret.}
+For each candidate, compare the decision made from the object-only
+representation with the decision made from a richer context or oracle label.
+Report regret and unsafe force.
+
+\paragraph{Step 5: add context gradually.}
+Add task, action, task-action interaction, tactile statistics, history,
+calibration, and abstention one at a time. This produces a boundary map rather
+than a single model comparison.
+
+\paragraph{Step 6: test noisy context.}
+Corrupt task labels or hide the task. A context method that fails silently under
+noise is not deployment-ready. It needs calibration, active inference, or
+abstention.
+
+\paragraph{Step 7: report cost.}
+Every additional context variable has sensing or computation cost. Report that
+cost rather than implying that richer context is free.
+
+\section{Practical Design Rules}
+
+\paragraph{Do not collapse task and material.}
+Material identity and task context should be separate variables. Combining them
+into one label makes it hard to diagnose whether failure comes from wrong
+material inference or wrong task inference.
+
+\paragraph{Use history when hysteresis is plausible.}
+If the object can rebound, plastically deform, slip, or accumulate damage,
+single-frame compliance estimates are risky. Use a history summary or report
+that history was unavailable.
+
+\paragraph{Treat unknown tasks as safety cases.}
+If the task is unknown, the robot should not confidently apply a
+task-conditioned force policy. Unknown-task OOD is a safety problem, not just a
+classification problem.
+
+\paragraph{Separate abstention from failure.}
+Abstention is not the same as making a wrong control decision. It has cost, but
+it can reduce unsafe force. Reports should include abstention rate and unsafe
+force separately.
+
+\paragraph{Prefer control metrics over property metrics.}
+A compliance estimate is useful when it improves control. RMSE is a diagnostic,
+but regret and unsafe force are the primary manipulation outcomes.
+
+\paragraph{Report the abstraction boundary.}
+State whether the method treats compliance as object property, task context,
+history state, controller parameter, or oracle latent. Ambiguous framing makes
+results hard to compare.
+
+\section{Additional Limitations}
+
+\paragraph{No tactile-image learning.}
+The suite does not train tactile encoders or process tactile images. The
+calibrated encoder is a proxy. A future paper should replace it with learned
+tactile or visuotactile representations.
+
+\paragraph{No closed-loop controller.}
+The downstream decisions are analytic regret and unsafe-force proxies. A
+hardware study should implement controllers and measure real success, damage,
+and recovery.
+
+\paragraph{Simplified OOD.}
+OOD is represented as a controlled regime parameter. Real unknown tasks may be
+more diverse and harder to detect.
+
+\paragraph{No human annotation model.}
+Task labels are corrupted synthetically. Human task annotations may have
+structured errors, ambiguity, or delay.
+
+\paragraph{No causal intervention on materials.}
+The analytic suite varies object families and regimes but does not physically
+intervene on material properties. Hardware validation should include controlled
+material and geometry interventions.
+
+\paragraph{Cost is normalized.}
+Representation cost is a proxy. Real cost depends on sensors, compute, latency,
+calibration time, downtime, and safety constraints.
+
+\section{Additional Reviewer Attacks}
+
+\paragraph{Attack: task context is just extra supervision.}
+Extra supervision is only useful if it preserves the right control variables.
+The suite includes task-only, action-only, object-task, object-action, and
+task-action baselines to show which extra variables matter. The interaction is
+the key, not task labels alone.
+
+\paragraph{Attack: a better object representation would solve this.}
+A richer object representation helps geometry and material ambiguity, but it
+cannot represent task intent unless task or action information is included. The
+same physical object can still require different safe forces under different
+tasks.
+
+\paragraph{Attack: abstention lowers unsafe force by avoiding hard cases.}
+Yes. That is why abstention rate is reported as a cost. In safety-critical
+contact, refusing ambiguous contexts can be the correct behavior. The report
+should expose both safety gain and coverage loss.
+
+\paragraph{Attack: the oracle makes the problem look easy.}
+The oracle is not a method. It measures the best possible score if effective
+context were known. It helps interpret the remaining gap for realistic
+interfaces.
+
+\paragraph{Attack: latent RMSE is enough.}
+The full-scale results disagree. Some interfaces have moderate RMSE but high
+unsafe force or OOD failure. Compliance matters because it changes control
+decisions, so control metrics must be primary.
+
+\section{Reading Guide For The Result Tables}
+
+\paragraph{Main performance table.}
+The main table should be read from right to left. The robustness score is a
+summary, but the reason for the score is in the columns before it. Object-only
+and static-modulus interfaces are weak because they have high alias mass,
+regret, and unsafe force. Task-action interaction improves the representation
+but still has nontrivial unsafe force. Calibrated context reduces regret and
+unsafe force without abstaining. Uncertainty abstention reduces unsafe force
+and OOD failure by rejecting ambiguous contexts. Oracle context estimates the
+upper bound.
+
+\paragraph{Noise table.}
+The noise table should not be read as a standard supervised-learning robustness
+table. It is a deployment table. If task labels become noisy, a context method
+can become dangerous precisely because it is confident. A small accuracy drop
+can hide a larger unsafe-force increase. The important comparison is therefore
+not only accuracy at each noise setting but the joint accuracy/unsafe-force
+trajectory.
+
+\paragraph{Regime table.}
+The regime table asks which contact conditions break the abstraction. Nominal
+contact is not the main test. The hard tests are plastic deformation, geometry
+aliasing, unknown-task OOD, and compound shifts. A method that reports strong
+results only under nominal contact has not answered the paper's challenge.
+
+\paragraph{Task table.}
+The task table helps locate where task context matters. The most context-heavy
+tasks are peeling, folding, packing, insertion, twisting, and handoff. These
+tasks make safe force depend on task intent and action phase. Easier tasks such
+as wiping or transport still benefit from context, but the abstraction failure
+is less severe.
+
+\paragraph{Object table.}
+The object table separates material difficulty from task difficulty. Adhesive
+pads and stuffed textiles create high aliasing because their local response
+depends on path and contact mode. Rigid objects with compliant coverings are
+easier because the rigid core constrains the response, but they still require
+task context for safe action.
+
+\paragraph{Cost table.}
+The cost table is a deployment table. Object-only labels are cheap but unsafe.
+Calibrated context and history are more expensive but safer. Abstention has a
+coverage cost but lowers OOD failure. A user should choose a point on this
+frontier based on task risk, not only on average accuracy.
+
+\section{Deployment Decision Matrix}
+
+\paragraph{Low-risk, low-cost manipulation.}
+If the task is low risk, contact is nominal, and objects are not damageable, an
+object-plus-task or geometry-plus-object representation may be adequate. The
+report should still state that the result applies to that low-risk regime.
+
+\paragraph{Contact-rich manipulation with damage risk.}
+If damage is possible, the report should include unsafe force. Object-only
+compliance is not sufficient because the safe force depends on task and contact
+history. A calibrated context encoder or task-action interaction model is the
+minimum reasonable baseline.
+
+\paragraph{Unknown or changing tasks.}
+If the task can be unknown, missing, or mislabeled, the system needs active task
+inference or abstention. A confident context-conditioned model without
+abstention can be worse than a conservative object-only baseline.
+
+\paragraph{Hysteretic or plastic materials.}
+If the material response depends on loading path, the system needs history. A
+single grasp or static modulus estimate is not enough. The report should include
+loading and unloading traces, not only one stiffness number.
+
+\paragraph{Human-interaction tasks.}
+If a human receives, holds, or shares the object, safe-force thresholds should
+be defined around the human interaction, not just the object. Handoff is not a
+generic compliance-estimation task; it is a safety task.
+
+\paragraph{High-throughput industrial deployment.}
+If throughput matters, abstention has an economic cost. The report should
+separate abstention rate from failure rate so operators can decide whether to
+retry, route to a human, or gather more context.
+
+\paragraph{Research benchmark design.}
+A benchmark should not include only object labels and latent prediction. It
+should include same-object different-task cases, OOD tasks, label noise,
+history-dependent materials, and downstream force decisions. Otherwise the
+benchmark will reward object recognition rather than compliance-context
+reasoning.
+
+\section{Minimal Experimental Examples}
+
+\paragraph{Two-task minimum.}
+The smallest convincing experiment uses one object family and two tasks with
+opposite force implications. For example, a fruit-like object can be squeezed
+for state estimation and gently held for handoff. The object-only label is
+identical, but the safe force interval differs. A compliance-context method
+should predict both intervals and report regret for using the wrong one.
+
+\paragraph{History minimum.}
+The smallest history experiment uses one hysteretic object and two loading
+paths. The same measured force at time $t$ should imply different next-force
+decisions depending on whether the object is loading or unloading. A static
+modulus estimate should fail this test; a history summary should improve it.
+
+\paragraph{Regime minimum.}
+The smallest regime experiment uses one task under nominal contact and
+compression saturation. The same task label should not imply the same force
+decision under both regimes. This separates task context from contact-regime
+context and prevents the method from treating task labels as magic.
+
+\paragraph{OOD minimum.}
+The smallest OOD experiment holds out one task and asks whether the model
+confidently applies a known-task policy. A safe method should either infer that
+the new task is close to a known context or abstain. Reporting only accuracy on
+known tasks misses this deployment boundary.
+
+\paragraph{Acceptance criteria.}
+A minimal compliance-context study should pass four tests. First, it should
+show a same-object, different-task aliasing pair. Second, it should show that
+task-action or history context reduces downstream regret, not only RMSE. Third,
+it should show what happens when task labels are noisy or missing. Fourth, it
+should report unsafe force and abstention separately. These criteria are small
+enough for a focused hardware study and strong enough to avoid the object-only
+abstraction trap.
+
+\section{Data Schema}
+
+\texttt{results/full\_scale/seed\_metrics.csv} contains one row per
+object-task-regime-interface-seed combination. The columns are object family,
+task context, regime, interface, seed, RMSE, threshold accuracy, control regret,
+unsafe force, calibration error, abstention rate, context alias mass,
+representation cost, OOD failure, and robustness score.
+
+\texttt{results/full\_scale/aggregate\_metrics.csv} aggregates over seeds for
+each object-task-regime-interface group. Additional CSV files store noise
+sensitivity, regime stress, context alias metrics, and the representative
+interaction trace. JSON files record summary metrics and validation row counts.
+
+\section{Hardware Deployment Plan}
+
+A hardware version should choose a small set of objects with known deformation
+and damage properties, such as foam, bottle, cloth, and adhesive pad. It should
+run at least four tasks: transport, probe, insert, and peel. The robot should
+record tactile or force-displacement histories and evaluate object-only,
+task-action, calibrated-context, abstention, and oracle-like offline labels.
+The main outcome should be downstream control regret and unsafe force, not only
+latent regression error. Unknown-task trials should be included, and abstention
+should be counted as a cost rather than ignored.
+
+\section{Reviewer Attack Responses}
+
+\paragraph{Attack: the result is synthetic.}
+Correct. The paper is an analytic mechanism and reporting study. Hardware
+validation is future work.
+
+\paragraph{Attack: object compliance is still real.}
+Yes. The paper does not deny material properties. It argues that object
+properties are not always sufficient for control.
+
+\paragraph{Attack: task labels may be unavailable.}
+The suite explicitly tests task-label noise and unknown-task OOD. The remedy is
+calibration or abstention, not blind confidence.
+
+\paragraph{Attack: richer models get more information.}
+That is the point of the diagnostic. The question is which information is
+necessary to preserve control decisions. Object-only compression drops task and
+action variables that are sometimes necessary.
+
+\paragraph{Attack: oracle context dominates.}
+Oracle context is an upper bound. The useful comparison is between object-only,
+task-action interaction, calibrated context, and abstention.
+
+\section{Reproducibility}
+
+The full-scale suite is generated by:
+\begin{verbatim}
+python scripts/run_full_scale_compliance_context_suite.py
+\end{verbatim}
+The final PDF is exported by:
+\begin{verbatim}
+powershell -ExecutionPolicy Bypass -File scripts/build_pdf.ps1
+\end{verbatim}
+The build script compiles from the \texttt{paper} directory and exports only
+the final verified PDF to \texttt{C:/Users/wangz/Downloads/40.pdf}.
+
+\section{Release Audit}
+
+The final release should contain the manuscript source, the full-scale runner,
+CSV results, JSON summaries, LaTeX table snippets, PDF figures, execution plan,
+and validation files. The canonical PDF is
+\texttt{C:/Users/wangz/Downloads/40.pdf}. Local \texttt{paper/main.pdf} must be
+absent after the canonical build. The final PDF must be rendered to PNGs and
+inspected before the repository is committed and pushed.
 
 \bibliographystyle{iclr2026_conference}
 \bibliography{references}

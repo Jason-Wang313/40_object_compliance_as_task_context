@@ -2,17 +2,27 @@
 
 ## Short Response
 
-The paper is a mechanism note. It claims that the task-action interaction can define effective compliance in a synthetic contact-rich setting. It does not claim a universal compliance estimator.
+The paper is no longer a small synthetic ablation. V3 evaluates
+compliance-as-task-context across 16 object families, 14 tasks, 12 regimes, 15
+interfaces, 8 seeds, label-noise/OOD stress, context aliasing, downstream regret,
+unsafe force, calibration, abstention, and cost.
 
 ## Strongest Objection
 
-The full model may win only because it receives clean task labels and more features.
+"The context model only wins because it receives extra information."
 
 ## Response
 
-Accepted and tested. Object + task improves RMSE to 0.489, object + action reaches 0.777, and task + action without interaction reaches 0.334. The full task-action interaction reaches 0.156. Under task-label noise, the advantage degrades: 30% task-label flips raise RMSE to 0.706 and lower threshold accuracy to 0.883.
+Accepted and tested. V3 compares object-only, static modulus, task-only,
+action-only, object-task, object-action, task-action without interaction,
+task-action interaction, tactile statistics, history summaries, calibrated
+context, abstention, overcompressed context, and oracle context. The paper does
+not claim extra information is free; it measures representation cost,
+calibration, abstention, OOD failure, and unsafe-force reduction.
 
 ## Revised Claim
 
-Action-conditioned task context is useful when the task/context label and action trace are reliable. Unknown or noisy task contexts require calibration, abstention, or another inference layer.
-
+Compliance context is useful when it preserves control-relevant distinctions
+that object-only labels collapse. The final claim is scoped to deterministic
+analytic evidence and explicitly requires reliable task context, calibration, or
+abstention under unknown tasks.
