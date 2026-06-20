@@ -24,4 +24,9 @@
 - Exported canonical final PDF to `C:/Users/wangz/Downloads/40.pdf`.
 - Verified final PDF hash, page count, log cleanliness, text markers, local `paper/main.pdf` absence, and visual render.
 
+## v3 visual hardening
+
+- Rebuilt the same 25-page manuscript with visible VLA-style red/green link boxes.
+- Verified affected pages 2, 4, and 5 by PNG render.
+
 Decision: final v3 full-scale verified.

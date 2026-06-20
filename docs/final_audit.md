@@ -54,6 +54,7 @@ calibration, and OOD/abstention behavior.
 - Canonical PDF path: `C:/Users/wangz/Downloads/40.pdf`
 - Pages: 25
 - File size: 373,659 bytes
-- SHA256: `C911F798D4C04F65867FAE19A200248D81ED9FEA9002A04089F02863C62D12B3`
+- SHA256: `B968590889B1EF2204D33F1D1207DAC49CDFF345F987E35D3D9E3C93B496CDD5`
 - Local generated paper PDF: absent after canonical build.
 - Visual render check: passed on the final Downloads PDF.
+- VLA-style link-box check: passed on pages 2, 4, and 5 with 8 green citation boxes, 5 red internal-reference boxes, and 13 visible one-point borders.

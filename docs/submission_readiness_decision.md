@@ -11,6 +11,8 @@ context aliasing, regret, unsafe-force metrics, figures, tables, limitations,
 appendices, and reproducibility metadata. The canonical final PDF has been
 exported to Downloads, checked for page count and hash, scanned for stale
 markers, rendered, and visually inspected.
+The final PDF also has VLA-style visible red/green link boxes verified by
+rendering pages 2, 4, and 5.
 
 ## Allowed Claim
 
@@ -28,5 +30,5 @@ context encoders remain future work.
 
 - PDF: `C:/Users/wangz/Downloads/40.pdf`
 - Pages: 25
-- SHA256: `C911F798D4C04F65867FAE19A200248D81ED9FEA9002A04089F02863C62D12B3`
-- Visual render: passed
+- SHA256: `B968590889B1EF2204D33F1D1207DAC49CDFF345F987E35D3D9E3C93B496CDD5`
+- Visual render: passed, including VLA-style link-box QA on pages 2, 4, and 5

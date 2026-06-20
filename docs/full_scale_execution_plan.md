@@ -240,5 +240,6 @@ Completed: 2026-06-15 21:57:08 +01:00
 - Canonical build exported `C:/Users/wangz/Downloads/40.pdf` and removed local `paper/main.pdf`.
 - Final Downloads PDF page count: 25.
 - Final Downloads PDF size: 373,659 bytes.
-- Final Downloads PDF SHA256: `C911F798D4C04F65867FAE19A200248D81ED9FEA9002A04089F02863C62D12B3`.
+- Final Downloads PDF SHA256: `B968590889B1EF2204D33F1D1207DAC49CDFF345F987E35D3D9E3C93B496CDD5`.
 - Final Downloads PDF render and visual review passed.
+- VLA-style link-box QA passed on pages 2, 4, and 5 with 8 green citation boxes, 5 red internal-reference boxes, and 13 visible one-point borders.
