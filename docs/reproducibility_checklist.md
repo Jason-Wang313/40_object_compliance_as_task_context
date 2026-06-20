@@ -14,9 +14,10 @@
 - [x] Figures: `figures/full_scale/*.pdf`
 - [x] Canonical PDF path: `C:/Users/wangz/Downloads/40.pdf`
 - [x] Canonical PDF page count: 25
-- [x] Canonical PDF SHA256: `C911F798D4C04F65867FAE19A200248D81ED9FEA9002A04089F02863C62D12B3`
+- [x] Canonical PDF SHA256: `B968590889B1EF2204D33F1D1207DAC49CDFF345F987E35D3D9E3C93B496CDD5`
 - [x] Local generated `paper/main.pdf` removed after build.
 - [x] Final PDF rendered to PNGs and visually checked.
+- [x] VLA-style link-box QA passed on pages 2, 4, and 5.
 - [x] Log scan passed for fatal errors, undefined references, unresolved citations, citation-change warnings, and overfull boxes.
 - [ ] Pinned package environment.
 - [ ] Continuous integration.
